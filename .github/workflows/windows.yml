@@ -60,11 +60,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
-          $version = ($metadata.packages | Where-Object { $_.name -eq 'chromabi' }).version
-          if (-not $version) { throw 'package version missing' }
-          $name = "Chromabi-$version.exe"
+          $name = 'Chromabi.exe'
           Copy-Item target/release/chromabi.exe "dist/$name"
           $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name" | Set-Content dist/SHA256SUMS.txt
