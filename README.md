@@ -27,11 +27,6 @@ See-through game windows may not work yet.
 Delete the exe and the `%APPDATA%\Chromabi` folder (settings, favorites and
 history).
 
-## Disclaimer
-
-Chromabi clicks for you, which the game's rules may not allow. Use at your own
-risk. Not affiliated with Nexon.
-
 ## License
 
 [MIT](LICENSE). Inter font: [OFL 1.1](assets/Inter-OFL.txt). Mabinogi artwork
