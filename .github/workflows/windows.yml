@@ -1,0 +1,78 @@
+name: Windows build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.94.0'
+          components: clippy
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-rust194-v2-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-rust194-v2-
+      - name: Clippy
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --release --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: End-to-end demo (real capture, cursor and clicks)
+        id: e2e
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path e2e -Force | Out-Null
+          $report = Join-Path (Resolve-Path e2e) 'report.json'
+          $p = Start-Process -FilePath target/release/chromabi.exe -ArgumentList @('--e2e-demo', ('"' + $report + '"')) -PassThru
+          if (-not $p.WaitForExit(150000)) { Stop-Process -Id $p.Id -Force; throw 'E2E demo timed out' }
+          if (-not (Test-Path $report)) { throw 'E2E demo wrote no report' }
+          Get-Content $report
+          $r = Get-Content -Raw $report | ConvertFrom-Json
+          if ($r.dyed -or $r.cancelWhilePicking -ne 0) { throw 'Unsafe click: pressed Start or Cancel while picking' }
+          if ($r.outcome -ne 'found') { throw ('E2E outcome: ' + $r.outcome + ' - ' + $r.message) }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Chromabi-e2e
+          path: e2e/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Package with checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
+          $version = ($metadata.packages | Where-Object { $_.name -eq 'chromabi' }).version
+          if (-not $version) { throw 'package version missing' }
+          $name = "Chromabi-$version.exe"
+          Copy-Item target/release/chromabi.exe "dist/$name"
+          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content dist/SHA256SUMS.txt
+          Copy-Item README.md, CHANGELOG.md dist/
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Chromabi-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

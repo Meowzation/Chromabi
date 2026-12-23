@@ -1,0 +1,5 @@
+Inter variable font, unmodified upstream font file.
+Source: https://github.com/google/fonts/tree/main/ofl/inter
+Font: https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf
+License: SIL Open Font License 1.1; see Inter-OFL.txt (upstream license, unmodified).
+Embedded as the proportional egui typeface. Egui default fonts remain fallback.
