@@ -20,6 +20,9 @@ Windows may warn about an unknown publisher because the exe isn't signed.
 3. Press **Ctrl+Shift+S**. Press it again to stop.
 4. When it finds a match, press **Start** in the game to dye.
 
+To import your madye colors, click **Import from madye…** in Favorites and pick
+`favorites.ini` from madye's `personal` folder.
+
 See-through game windows may not work yet.
 
 ## Uninstall
