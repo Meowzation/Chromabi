@@ -1,31 +1,135 @@
-//! Design tokens and widgets shared with MabiOverlay: dark HIG colors, glass
+//! Design tokens and widgets shared with MabiOverlay: HIG colors, glass
 //! cards over a soft accent glow, a sliding segmented control and switches.
 //! Everything is painted with egui primitives.
 use eframe::egui::{self, epaint, Color32, CornerRadius, FontId, Rect, Sense, Stroke, StrokeKind};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Dye pink, from Kiv's madye favorites.
 pub const ACCENT: Color32 = Color32::from_rgb(0xFB, 0xB1, 0xAD);
 
-pub const BASE: Color32 = Color32::from_rgb(11, 11, 13);
-pub const LABEL: Color32 = Color32::from_rgb(245, 245, 247);
-/// HIG secondary label (≈ rgba(235,235,245,.6) on the base).
-pub const LABEL_2: Color32 = Color32::from_rgb(152, 152, 159);
-/// HIG tertiary label (≈ rgba(235,235,245,.3) on the base).
-pub const LABEL_3: Color32 = Color32::from_rgb(86, 86, 92);
-pub const GREEN: Color32 = Color32::from_rgb(48, 209, 88);
-pub const RED: Color32 = Color32::from_rgb(255, 69, 58);
-pub const ORANGE: Color32 = Color32::from_rgb(255, 159, 10);
+/// Colors that differ between dark and light mode.
+pub struct Palette {
+    pub base: Color32,
+    pub label: Color32,
+    /// Secondary and tertiary text.
+    pub label_2: Color32,
+    pub label_3: Color32,
+    label_hover: Color32,
+    /// The accent where it's used as text.
+    pub accent_text: Color32,
+    pub good: Color32,
+    pub warn: Color32,
+    pub bad: Color32,
+    /// Popups and notices.
+    pub window: Color32,
+    glass: Color32,
+    glass_shine: Color32,
+    /// Buttons and other controls.
+    pub fill: Color32,
+    fill_hover: Color32,
+    /// Text fields.
+    field: Color32,
+    /// The selected part of a segmented control.
+    pill: Color32,
+    pill_shine: Color32,
+    pill_shadow: Color32,
+    switch_off: Color32,
+    light: bool,
+}
 
-pub const fn white(a: u8) -> Color32 {
+const fn white(a: u8) -> Color32 {
     Color32::from_rgba_premultiplied(a, a, a, a)
 }
-/// Glass card fill: rgba(36,36,40,.62).
-pub const GLASS_FILL: Color32 = Color32::from_rgba_premultiplied(22, 22, 25, 158);
-pub const GLASS_EDGE: Color32 = white(22);
-pub const GLASS_SHINE: Color32 = white(26);
-/// HIG fill for controls: rgba(118,118,128,.24).
-pub const FILL: Color32 = Color32::from_rgba_premultiplied(28, 28, 31, 61);
-pub const FILL_HOVER: Color32 = Color32::from_rgba_premultiplied(42, 42, 46, 92);
+
+static DARK: Palette = Palette {
+    base: Color32::from_rgb(11, 11, 13),
+    label: Color32::from_rgb(245, 245, 247),
+    // HIG secondary and tertiary labels (≈ rgba(235,235,245,.6 / .3)).
+    label_2: Color32::from_rgb(152, 152, 159),
+    label_3: Color32::from_rgb(86, 86, 92),
+    label_hover: Color32::from_rgb(210, 210, 215),
+    accent_text: ACCENT,
+    good: GREEN,
+    warn: Color32::from_rgb(255, 159, 10),
+    bad: Color32::from_rgb(255, 105, 97),
+    window: Color32::from_rgb(30, 30, 33),
+    // rgba(36,36,40,.62)
+    glass: Color32::from_rgba_premultiplied(22, 22, 25, 158),
+    glass_shine: white(26),
+    // rgba(118,118,128,.24)
+    fill: Color32::from_rgba_premultiplied(28, 28, 31, 61),
+    fill_hover: Color32::from_rgba_premultiplied(42, 42, 46, 92),
+    field: Color32::from_rgba_premultiplied(0, 0, 0, 90),
+    pill: white(42),
+    pill_shine: white(56),
+    pill_shadow: Color32::from_black_alpha(90),
+    switch_off: Color32::from_rgb(57, 57, 61),
+    light: false,
+};
+
+static LIGHT: Palette = Palette {
+    base: Color32::from_rgb(244, 242, 243),
+    label: Color32::from_rgb(29, 29, 31),
+    label_2: Color32::from_rgb(82, 82, 88),
+    label_3: Color32::from_rgb(98, 98, 104),
+    label_hover: Color32::from_rgb(50, 50, 54),
+    // The pink itself is too pale to read on white.
+    accent_text: Color32::from_rgb(168, 52, 48),
+    good: Color32::from_rgb(20, 108, 46),
+    warn: Color32::from_rgb(148, 74, 0),
+    bad: Color32::from_rgb(190, 30, 24),
+    window: Color32::from_rgb(255, 255, 255),
+    glass: white(184),
+    glass_shine: white(255),
+    fill: Color32::from_rgba_premultiplied(19, 19, 21, 41),
+    fill_hover: Color32::from_rgba_premultiplied(31, 31, 33, 66),
+    field: white(230),
+    pill: white(255),
+    pill_shine: white(255),
+    pill_shadow: Color32::from_black_alpha(45),
+    switch_off: Color32::from_rgb(200, 200, 206),
+    light: true,
+};
+
+static USE_LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// The palette in use.
+pub fn pal() -> &'static Palette {
+    if USE_LIGHT.load(Ordering::Relaxed) {
+        &LIGHT
+    } else {
+        &DARK
+    }
+}
+
+/// Switches between dark and light, title bar included.
+pub fn set_light(ctx: &egui::Context, light: bool) {
+    USE_LIGHT.store(light, Ordering::Relaxed);
+    let (theme, title_bar) = if light {
+        (egui::Theme::Light, egui::SystemTheme::Light)
+    } else {
+        (egui::Theme::Dark, egui::SystemTheme::Dark)
+    };
+    ctx.set_theme(theme);
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(title_bar));
+}
+
+impl Palette {
+    /// Hairlines and faint fills: white on dark, black on light.
+    fn tint(&self, a: u8) -> Color32 {
+        if self.light {
+            Color32::from_black_alpha(a.saturating_add(a / 2))
+        } else {
+            white(a)
+        }
+    }
+}
+pub fn tint(a: u8) -> Color32 {
+    pal().tint(a)
+}
+
+pub const GREEN: Color32 = Color32::from_rgb(48, 209, 88);
+pub const RED: Color32 = Color32::from_rgb(255, 69, 58);
 
 #[cfg(test)]
 pub fn parse_hex(s: &str) -> Option<Color32> {
@@ -66,9 +170,9 @@ pub fn with_alpha(c: Color32, a: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, (a.clamp(0., 1.) * 255.) as u8)
 }
 
-/// Window backdrop: near-black base with two soft accent glows.
+/// Window backdrop: base color with two soft accent glows.
 pub fn paint_backdrop(painter: &egui::Painter, rect: Rect, accent: Color32) {
-    painter.rect_filled(rect, 0., BASE);
+    painter.rect_filled(rect, 0., pal().base);
     let r = rect.width().max(rect.height());
     glow(
         painter,
@@ -139,7 +243,7 @@ pub fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
         .inner_margin(16.)
         .show(ui, |ui| {
             ui.set_width(ui.available_width().max(0.));
-            ui.label(egui::RichText::new(title).size(16.).color(LABEL));
+            ui.label(egui::RichText::new(title).size(16.).color(pal().label));
             ui.add_space(2.);
             body(ui);
         })
@@ -147,7 +251,7 @@ pub fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
         .rect;
     ui.painter().set(
         slot,
-        glass_shape(rect, 14., GLASS_FILL, GLASS_EDGE, GLASS_SHINE),
+        glass_shape(rect, 14., pal().glass, tint(22), pal().glass_shine),
     );
     ui.add_space(8.);
 }
@@ -168,7 +272,7 @@ pub fn segmented(
         .iter()
         .map(|l| {
             ui.painter()
-                .layout_no_wrap((*l).into(), font.clone(), LABEL)
+                .layout_no_wrap((*l).into(), font.clone(), pal().label)
                 .size()
                 .x
         })
@@ -182,8 +286,8 @@ pub fn segmented(
     painter.rect(
         rect,
         radius,
-        white(14),
-        Stroke::new(1., GLASS_EDGE),
+        tint(14),
+        Stroke::new(1., tint(22)),
         StrokeKind::Inside,
     );
     let target = rect.left() + pad + seg_w * selected.min(labels.len().saturating_sub(1)) as f32;
@@ -196,15 +300,15 @@ pub fn segmented(
             offset: [0, 1],
             blur: 4,
             spread: 0,
-            color: Color32::from_black_alpha(90),
+            color: pal().pill_shadow,
         }
         .as_shape(pill, CornerRadius::same((h / 2.) as u8)),
     );
-    painter.rect_filled(pill, h / 2., white(42));
+    painter.rect_filled(pill, h / 2., pal().pill);
     painter.hline(
         (pill.left() + h / 2.)..=(pill.right() - h / 2.),
         pill.top() + 0.5,
-        Stroke::new(1., white(56)),
+        Stroke::new(1., pal().pill_shine),
     );
     let mut clicked = None;
     for (i, label) in labels.iter().enumerate() {
@@ -217,11 +321,11 @@ pub fn segmented(
             clicked = Some(i);
         }
         let color = if i == selected {
-            LABEL
+            pal().label
         } else if response.hovered() {
-            Color32::from_rgb(210, 210, 215)
+            pal().label_hover
         } else {
-            LABEL_2
+            pal().label_2
         };
         painter.text(
             seg.center(),
@@ -242,7 +346,7 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     let size = egui::vec2(38., 22.);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(15.), LABEL);
+        .layout_no_wrap(label.into(), FontId::proportional(15.), pal().label);
     let total = egui::vec2(size.x + 10. + galley.size().x, size.y.max(galley.size().y));
     let (rect, mut response) = ui.allocate_exact_size(total, Sense::click());
     if response.clicked() {
@@ -251,7 +355,7 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     }
     let t = ui.ctx().animate_bool_with_time(response.id, *on, 0.15);
     let track = Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - size.y / 2.), size);
-    let off = Color32::from_rgb(57, 57, 61);
+    let off = pal().switch_off;
     let fill = lerp_color(off, GREEN, t);
     let p = ui.painter();
     p.rect_filled(track, size.y / 2., fill);
@@ -265,7 +369,7 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     p.galley(
         egui::pos2(track.right() + 10., rect.center().y - galley.size().y / 2.),
         galley,
-        LABEL,
+        pal().label,
     );
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, label));
@@ -286,20 +390,21 @@ pub fn primary_button(ui: &mut egui::Ui, accent: Color32, label: &str) -> egui::
 }
 
 /// Apply the tokens to egui's built-in widgets (buttons, fields, sliders).
-pub fn apply_visuals(v: &mut egui::Visuals, accent: Color32) {
-    v.override_text_color = Some(LABEL);
-    v.weak_text_color = Some(LABEL_2);
-    v.window_fill = Color32::from_rgb(30, 30, 33);
-    v.window_stroke = Stroke::new(1., white(28));
+pub fn apply_visuals(v: &mut egui::Visuals, light: bool, accent: Color32) {
+    let p = if light { &LIGHT } else { &DARK };
+    v.override_text_color = Some(p.label);
+    v.weak_text_color = Some(p.label_2);
+    v.window_fill = p.window;
+    v.window_stroke = Stroke::new(1., p.tint(28));
     v.window_corner_radius = CornerRadius::same(12);
-    v.extreme_bg_color = Color32::from_rgba_premultiplied(0, 0, 0, 90);
-    v.faint_bg_color = white(8);
+    v.extreme_bg_color = p.field;
+    v.faint_bg_color = p.tint(8);
     v.selection.bg_fill = with_alpha(accent, 0.55);
-    v.selection.stroke = Stroke::new(1., accent);
-    v.hyperlink_color = accent;
-    v.warn_fg_color = ORANGE;
-    v.error_fg_color = Color32::from_rgb(255, 105, 97);
-    v.text_edit_bg_color = Some(Color32::from_rgba_premultiplied(0, 0, 0, 90));
+    v.selection.stroke = Stroke::new(1., p.accent_text);
+    v.hyperlink_color = p.accent_text;
+    v.warn_fg_color = p.warn;
+    v.error_fg_color = p.bad;
+    v.text_edit_bg_color = Some(p.field);
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -309,21 +414,21 @@ pub fn apply_visuals(v: &mut egui::Visuals, accent: Color32) {
     ] {
         w.corner_radius = CornerRadius::same(8);
         w.bg_stroke = Stroke::NONE;
-        w.fg_stroke = Stroke::new(1., LABEL);
+        w.fg_stroke = Stroke::new(1., p.label);
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1., white(18));
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1., LABEL_2);
-    v.widgets.inactive.bg_fill = FILL;
-    v.widgets.inactive.weak_bg_fill = FILL;
-    v.widgets.inactive.bg_stroke = Stroke::new(1., white(14));
-    v.widgets.hovered.bg_fill = FILL_HOVER;
-    v.widgets.hovered.weak_bg_fill = FILL_HOVER;
-    v.widgets.hovered.bg_stroke = Stroke::new(1., white(30));
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1., p.tint(18));
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1., p.label_2);
+    v.widgets.inactive.bg_fill = p.fill;
+    v.widgets.inactive.weak_bg_fill = p.fill;
+    v.widgets.inactive.bg_stroke = Stroke::new(1., p.tint(14));
+    v.widgets.hovered.bg_fill = p.fill_hover;
+    v.widgets.hovered.weak_bg_fill = p.fill_hover;
+    v.widgets.hovered.bg_stroke = Stroke::new(1., p.tint(30));
     v.widgets.active.bg_fill = with_alpha(accent, 0.45);
     v.widgets.active.weak_bg_fill = with_alpha(accent, 0.45);
     v.widgets.active.bg_stroke = Stroke::new(1., accent);
-    v.widgets.open.bg_fill = FILL_HOVER;
-    v.widgets.open.weak_bg_fill = FILL_HOVER;
+    v.widgets.open.bg_fill = p.fill_hover;
+    v.widgets.open.weak_bg_fill = p.fill_hover;
 }
 
 #[cfg(test)]
@@ -336,11 +441,27 @@ mod tests {
         assert_eq!(on_accent(parse_hex("#0a84ff").unwrap()), Color32::WHITE);
         assert_ne!(on_accent(ACCENT), Color32::WHITE);
         assert_ne!(on_accent(parse_hex("#fbb1ad").unwrap()), Color32::WHITE);
+    }
+
+    #[test]
+    fn text_is_readable() {
         // Secondary label on the base meets 4.5:1.
-        assert!(
-            contrast(LABEL_2, BASE) >= 4.5,
-            "{}",
-            contrast(LABEL_2, BASE)
-        );
+        assert!(contrast(DARK.label_2, DARK.base) >= 4.5);
+        // In light mode so does every text color, also on a white card.
+        let l = &LIGHT;
+        for c in [
+            l.label,
+            l.label_2,
+            l.label_3,
+            l.label_hover,
+            l.accent_text,
+            l.good,
+            l.warn,
+            l.bad,
+        ] {
+            for bg in [l.base, l.window] {
+                assert!(contrast(c, bg) >= 4.5, "{c:?} on {bg:?}");
+            }
+        }
     }
 }

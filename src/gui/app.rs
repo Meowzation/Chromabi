@@ -2,7 +2,7 @@
 
 use super::demo::{self, Demo};
 use super::runner::{self, Run};
-use super::theme::{self, ACCENT, LABEL, LABEL_2, LABEL_3};
+use super::theme::{self, pal, ACCENT};
 use chromabi::color::Rgb;
 use chromabi::session::Outcome;
 use chromabi::store::{self, AppData, HistoryEntry};
@@ -119,28 +119,28 @@ pub fn install_theme(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(fonts);
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.set_visuals(egui::Visuals::dark());
-    ctx.style_mut_of(egui::Theme::Dark, |style| {
-        style.text_styles = [
-            (egui::TextStyle::Heading, egui::FontId::proportional(24.)),
-            (egui::TextStyle::Body, egui::FontId::proportional(14.)),
-            (egui::TextStyle::Button, egui::FontId::proportional(14.)),
-            (egui::TextStyle::Small, egui::FontId::proportional(12.)),
-            (egui::TextStyle::Monospace, egui::FontId::monospace(13.)),
-        ]
-        .into();
-        style.spacing.item_spacing = egui::vec2(8., 8.);
-        style.spacing.button_padding = egui::vec2(12., 6.);
-        style.spacing.interact_size = egui::vec2(32., 30.);
-        style.spacing.slider_width = 200.;
-        // Scroll bars take their own space instead of floating over buttons.
-        style.spacing.scroll = egui::style::ScrollStyle::solid();
-        style.spacing.scroll.bar_inner_margin = 6.;
-        style.animation_time = 0.12;
-        style.visuals.panel_fill = Color32::TRANSPARENT;
-        theme::apply_visuals(&mut style.visuals, ACCENT);
-    });
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.style_mut_of(theme, |style| {
+            style.text_styles = [
+                (egui::TextStyle::Heading, egui::FontId::proportional(24.)),
+                (egui::TextStyle::Body, egui::FontId::proportional(14.)),
+                (egui::TextStyle::Button, egui::FontId::proportional(14.)),
+                (egui::TextStyle::Small, egui::FontId::proportional(12.)),
+                (egui::TextStyle::Monospace, egui::FontId::monospace(13.)),
+            ]
+            .into();
+            style.spacing.item_spacing = egui::vec2(8., 8.);
+            style.spacing.button_padding = egui::vec2(12., 6.);
+            style.spacing.interact_size = egui::vec2(32., 30.);
+            style.spacing.slider_width = 200.;
+            // Scroll bars take their own space instead of floating over buttons.
+            style.spacing.scroll = egui::style::ScrollStyle::solid();
+            style.spacing.scroll.bar_inner_margin = 6.;
+            style.animation_time = 0.12;
+            style.visuals.panel_fill = Color32::TRANSPARENT;
+            theme::apply_visuals(&mut style.visuals, theme == egui::Theme::Light, ACCENT);
+        });
+    }
 }
 
 fn now_unix() -> u64 {
@@ -168,9 +168,9 @@ fn drag_handle(ui: &mut egui::Ui, active: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(14., 28.), Sense::drag());
     let resp = resp.on_hover_cursor(egui::CursorIcon::Grab);
     let color = if active || resp.hovered() {
-        LABEL
+        pal().label
     } else {
-        LABEL_3
+        pal().label_3
     };
     for row in -1..=1 {
         for col in [-1., 1.] {
@@ -221,7 +221,7 @@ fn swatch(ui: &mut egui::Ui, c: Rgb, size: f32) -> egui::Response {
         rect,
         size * 0.22,
         c32(c),
-        Stroke::new(1., theme::white(40)),
+        Stroke::new(1., theme::tint(40)),
         StrokeKind::Inside,
     );
     resp.on_hover_text(format!("{}  (R {} G {} B {})", c.hex(), c.r, c.g, c.b))
@@ -326,7 +326,10 @@ impl App {
         }
         if app.options.capture_dir.is_some() {
             app.seed_capture_data();
+            // CHROMABI_CAPTURE_LIGHT=1 captures light mode.
+            app.data.settings.light_mode = std::env::var_os("CHROMABI_CAPTURE_LIGHT").is_some();
         }
+        theme::set_light(&cc.egui_ctx, app.data.settings.light_mode);
         app
     }
 
@@ -593,21 +596,29 @@ impl App {
 
     fn header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Chromabi").size(24.).strong().color(LABEL));
+            ui.label(
+                RichText::new("Chromabi")
+                    .size(24.)
+                    .strong()
+                    .color(pal().label),
+            );
             ui.label(
                 RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                     .size(12.)
-                    .color(LABEL_3),
+                    .color(pal().label_3),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (text, color) = match (&self.run, &self.last) {
-                    (Some(r), _) => (format!("Searching · try {}", r.attempts.max(1)), ACCENT),
-                    (None, Some(l)) if l.tone == Tone::Good => ("Found".into(), theme::GREEN),
+                    (Some(r), _) => (
+                        format!("Searching · try {}", r.attempts.max(1)),
+                        pal().accent_text,
+                    ),
+                    (None, Some(l)) if l.tone == Tone::Good => ("Found".into(), pal().good),
                     (None, Some(l)) if l.tone == Tone::Bad => {
-                        ("Needs attention".into(), theme::ORANGE)
+                        ("Needs attention".into(), pal().warn)
                     }
-                    _ if self.demo.open => ("Demo form open".into(), LABEL_2),
-                    _ => ("Ready".into(), LABEL_2),
+                    _ if self.demo.open => ("Demo form open".into(), pal().label_2),
+                    _ => ("Ready".into(), pal().label_2),
                 };
                 pill(ui, &text, color);
             });
@@ -624,7 +635,7 @@ impl App {
                     "Mabinogi runs as administrator, so Windows blocks clicks from programs that don't. \
                      Restart Chromabi as administrator before searching.",
                 )
-                .color(LABEL_2),
+                .color(pal().label_2),
             );
             #[cfg(windows)]
             if theme::primary_button(ui, ACCENT, "Restart as administrator").clicked() {
@@ -642,7 +653,7 @@ impl App {
         theme::card(ui, "Target", |ui| {
             ui.add_enabled_ui(!running, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Name").color(LABEL_2));
+                    ui.label(RichText::new("Name").color(pal().label_2));
                     changed |= ui
                         .add(
                             egui::TextEdit::singleline(&mut self.data.current.name)
@@ -652,7 +663,7 @@ impl App {
                         .changed();
                 });
                 ui.add_space(2.);
-                ui.label(RichText::new("Accepted colors").color(LABEL_2))
+                ui.label(RichText::new("Accepted colors").color(pal().label_2))
                     .on_hover_text("Any of these colors counts as a match.");
                 let mut remove = None;
                 ui.horizontal_wrapped(|ui| {
@@ -708,20 +719,20 @@ impl App {
                         swatch(ui, e.color, 22.);
                         ui.label(
                             RichText::new(format!("{}  ·  click to take it, Esc to cancel", e.color.hex()))
-                                .color(ACCENT),
+                                .color(pal().accent_text),
                         );
                     });
                     if self.data.settings.hdr {
                         ui.label(
                             RichText::new("HDR is on: screen colors are shifted. Typing the code is more accurate.")
                                 .size(12.)
-                                .color(theme::ORANGE),
+                                .color(pal().warn),
                         );
                     }
                 }
                 ui.add_space(4.);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Matches needed").color(LABEL_2))
+                    ui.label(RichText::new("Matches needed").color(pal().label_2))
                         .on_hover_text("How many of the 5 preview slots must be an accepted color.");
                     if let Some(i) = theme::segmented(
                         ui,
@@ -734,7 +745,7 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Must match").color(LABEL_2)).on_hover_text(
+                    ui.label(RichText::new("Must match").color(pal().label_2)).on_hover_text(
                         "Slots that must be an accepted color. Slot 1 is the middle eyedropper, \
                          2 and 3 the upper ones, 4 and 5 the lower ones (the preview order).",
                     );
@@ -750,7 +761,7 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Tolerance").color(LABEL_2));
+                    ui.label(RichText::new("Tolerance").color(pal().label_2));
                     let mode = matches!(self.data.current.tolerance, Tolerance::DeltaE(_)) as usize;
                     if let Some(m) = theme::segmented(ui, "tol", mode, &["RGB error", "ΔE (perceptual)"]) {
                         if m != mode {
@@ -771,7 +782,7 @@ impl App {
                         ui.label(
                             RichText::new("0 = exact. Same as madye's error setting.")
                                 .size(12.)
-                                .color(LABEL_3),
+                                .color(pal().label_3),
                         );
                     }
                     Tolerance::DeltaE(e) => {
@@ -781,7 +792,7 @@ impl App {
                         ui.label(
                             RichText::new("How different it looks: ~1 barely visible · 2–3 close · 5+ clearly different.")
                                 .size(12.)
-                                .color(LABEL_3),
+                                .color(pal().label_3),
                         );
                     }
                 }
@@ -800,8 +811,10 @@ impl App {
                 if self.run.is_some() {
                     if ui
                         .add(
-                            egui::Button::new(RichText::new("Stop   Ctrl+Shift+S").color(LABEL))
-                                .fill(theme::with_alpha(theme::RED, 0.55)),
+                            egui::Button::new(
+                                RichText::new("Stop   Ctrl+Shift+S").color(pal().label),
+                            )
+                            .fill(theme::with_alpha(theme::RED, 0.55)),
                         )
                         .clicked()
                     {
@@ -844,9 +857,9 @@ impl App {
                             let (rect, _) =
                                 ui.allocate_exact_size(egui::vec2(76., 34.), Sense::hover());
                             let stroke = if matched[i] {
-                                Stroke::new(2., theme::GREEN)
+                                Stroke::new(2., pal().good)
                             } else {
-                                Stroke::new(1., theme::white(36))
+                                Stroke::new(1., theme::tint(36))
                             };
                             ui.painter().rect(
                                 rect,
@@ -859,7 +872,11 @@ impl App {
                             ui.label(
                                 RichText::new(format!("{mark}{}", results[i].hex()))
                                     .size(12.)
-                                    .color(if matched[i] { theme::GREEN } else { LABEL_2 }),
+                                    .color(if matched[i] {
+                                        pal().good
+                                    } else {
+                                        pal().label_2
+                                    }),
                             );
                         });
                     }
@@ -867,9 +884,9 @@ impl App {
             }
             if let Some(l) = &self.last {
                 let color = match l.tone {
-                    Tone::Good => theme::GREEN,
-                    Tone::Bad => theme::ORANGE,
-                    Tone::Info => LABEL_2,
+                    Tone::Good => pal().good,
+                    Tone::Bad => pal().warn,
+                    Tone::Info => pal().label_2,
                 };
                 ui.label(RichText::new(&l.message).color(color));
             } else if self.run.is_none() {
@@ -879,7 +896,7 @@ impl App {
                          Chromabi stops with the colors locked; you press Start. \
                          Press it again to stop.",
                     )
-                    .color(LABEL_3),
+                    .color(pal().label_3),
                 );
             }
         });
@@ -900,21 +917,21 @@ impl App {
                          personal folder here.",
                     )
                     .size(12.)
-                    .color(LABEL_3),
+                    .color(pal().label_3),
                 )
                 .wrap(),
             );
             if self.data.favorites.is_empty() {
                 ui.label(
                     RichText::new("No favorites yet. Use “Save to favorites” on the Dye tab.")
-                        .color(LABEL_3),
+                        .color(pal().label_3),
                 );
                 return;
             }
             ui.label(
                 RichText::new("Drag the dots on the left to reorder.")
                     .size(12.)
-                    .color(LABEL_3),
+                    .color(pal().label_3),
             );
             let mut use_i = None;
             let mut add_i = None;
@@ -940,14 +957,14 @@ impl App {
                             if t.colors.len() > 4 {
                                 ui.label(
                                     RichText::new(format!("+{}", t.colors.len() - 4))
-                                        .color(LABEL_3),
+                                        .color(pal().label_3),
                                 );
                             }
                             ui.vertical(|ui| {
                                 let (title, codes) = favorite_text(t);
-                                ui.label(RichText::new(title).color(LABEL));
+                                ui.label(RichText::new(title).color(pal().label));
                                 for line in codes.iter().take(4) {
-                                    ui.label(RichText::new(line).size(12.).color(LABEL_2));
+                                    ui.label(RichText::new(line).size(12.).color(pal().label_2));
                                 }
                                 if codes.len() > 4 {
                                     ui.label(
@@ -956,11 +973,15 @@ impl App {
                                             codes.len() - 4
                                         ))
                                         .size(12.)
-                                        .color(LABEL_3),
+                                        .color(pal().label_3),
                                     )
                                     .on_hover_text(codes[4..].join("\n"));
                                 }
-                                ui.label(RichText::new(target_summary(t)).size(12.).color(LABEL_3));
+                                ui.label(
+                                    RichText::new(target_summary(t))
+                                        .size(12.)
+                                        .color(pal().label_3),
+                                );
                             });
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -992,7 +1013,7 @@ impl App {
                         let rect = row.response.rect;
                         if dragging == Some(i) {
                             ui.painter()
-                                .rect_filled(rect.expand(3.), 6., theme::white(8));
+                                .rect_filled(rect.expand(3.), 6., theme::tint(8));
                         }
                         // Drop target: the upper half of a row drops before
                         // it, the lower half after it.
@@ -1135,7 +1156,7 @@ impl App {
     fn history_tab(&mut self, ui: &mut egui::Ui) {
         theme::card(ui, "History", |ui| {
             if self.data.history.is_empty() {
-                ui.label(RichText::new("Finds show up here.").color(LABEL_3));
+                ui.label(RichText::new("Finds show up here.").color(pal().label_3));
                 return;
             }
             let mut clear = false;
@@ -1143,7 +1164,7 @@ impl App {
                 let n = self.data.history.len();
                 ui.label(
                     RichText::new(format!("{n} find{}", if n == 1 { "" } else { "s" }))
-                        .color(LABEL_2),
+                        .color(pal().label_2),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     clear = ui.small_button("Clear").clicked();
@@ -1166,7 +1187,7 @@ impl App {
                                                 ui.painter().circle_filled(
                                                     r.rect.right_bottom() - egui::vec2(3., 3.),
                                                     3.5,
-                                                    theme::GREEN,
+                                                    pal().good,
                                                 );
                                             }
                                         }
@@ -1178,14 +1199,14 @@ impl App {
                                             ui.painter().rect_stroke(
                                                 rect,
                                                 4.,
-                                                Stroke::new(1., theme::white(30)),
+                                                Stroke::new(1., theme::tint(30)),
                                                 StrokeKind::Inside,
                                             );
                                         }
                                     }
                                 }
                                 ui.vertical(|ui| {
-                                    ui.label(RichText::new(&h.target).color(LABEL));
+                                    ui.label(RichText::new(&h.target).color(pal().label));
                                     let how = if h.source == "madye" {
                                         "from madye".to_string()
                                     } else {
@@ -1194,7 +1215,7 @@ impl App {
                                     ui.label(
                                         RichText::new(format!("{} · {how}", when(h.unix_time)))
                                             .size(12.)
-                                            .color(LABEL_3),
+                                            .color(pal().label_3),
                                     );
                                 });
                             });
@@ -1210,6 +1231,12 @@ impl App {
 
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
+        theme::card(ui, "Appearance", |ui| {
+            if theme::switch(ui, &mut self.data.settings.light_mode, "Light mode").changed() {
+                theme::set_light(ui.ctx(), self.data.settings.light_mode);
+                changed = true;
+            }
+        });
         theme::card(ui, "Capture", |ui| {
             changed |= theme::switch(
                 ui,
@@ -1223,12 +1250,12 @@ impl App {
                      some slack and checks the game's printed codes before locking.",
                 )
                 .size(12.)
-                .color(LABEL_3),
+                .color(pal().label_3),
             );
         });
         theme::card(ui, "Game", |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Window title").color(LABEL_2));
+                ui.label(RichText::new("Window title").color(pal().label_2));
                 changed |= ui
                     .add(
                         egui::TextEdit::singleline(&mut self.data.settings.window_title)
@@ -1256,19 +1283,19 @@ impl App {
                          off. Press Ctrl+Shift+S again to stop.",
                     )
                     .size(12.)
-                    .color(LABEL_3),
+                    .color(pal().label_3),
                 )
                 .wrap(),
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Give up after").color(LABEL_2));
+                ui.label(RichText::new("Give up after").color(pal().label_2));
                 changed |= ui
                     .add(
                         egui::DragValue::new(&mut self.data.settings.max_attempts)
                             .range(1..=100_000),
                     )
                     .changed();
-                ui.label(RichText::new("tries").color(LABEL_2));
+                ui.label(RichText::new("tries").color(pal().label_2));
             });
         });
         theme::card(ui, "Try it without the game", |ui| {
@@ -1276,7 +1303,7 @@ impl App {
                 RichText::new(
                     "Opens a practice Dyeing Form. While it's open, Start searches there instead of in Mabinogi.",
                 )
-                .color(LABEL_2),
+                .color(pal().label_2),
             );
             ui.horizontal(|ui| {
                 if self.demo.open {
@@ -1297,13 +1324,13 @@ impl App {
                         d.iter().map(|c| c.hex()).collect::<Vec<_>>().join(" ")
                     ))
                     .size(12.)
-                    .color(LABEL_3),
+                    .color(pal().label_3),
                 );
             }
         });
         theme::card(ui, "Saved data", |ui| {
             let dir = self.path.parent().unwrap_or(&self.path).to_path_buf();
-            let small = |text: String| RichText::new(text).size(12.).color(LABEL_3);
+            let small = |text: String| RichText::new(text).size(12.).color(pal().label_3);
             ui.add(
                 egui::Label::new(small(format!(
                     "Settings, favorites and history are saved in {}",
@@ -1333,7 +1360,7 @@ impl App {
                     "Chromabi moves your mouse and clicks inside the game, like madye. Use at your own risk.",
                 )
                 .size(12.)
-                .color(LABEL_3),
+                .color(pal().label_3),
             );
         });
         if changed {
@@ -1351,16 +1378,16 @@ impl App {
             return;
         };
         let color = match tone {
-            Tone::Good => theme::GREEN,
-            Tone::Bad => theme::ORANGE,
-            Tone::Info => LABEL_2,
+            Tone::Good => pal().good,
+            Tone::Bad => pal().warn,
+            Tone::Info => pal().label_2,
         };
         egui::Area::new(egui::Id::new("notice"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0., -14.])
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(30, 30, 34))
-                    .stroke(Stroke::new(1., theme::white(30)))
+                    .fill(pal().window)
+                    .stroke(Stroke::new(1., theme::tint(30)))
                     .corner_radius(10)
                     .inner_margin(egui::Margin::symmetric(14, 8))
                     .show(ui, |ui| {
@@ -1591,15 +1618,20 @@ fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
 
 fn chip(ui: &mut egui::Ui, c: Rgb, removable: bool, mut on_remove: impl FnMut()) {
     egui::Frame::new()
-        .fill(theme::FILL)
-        .stroke(Stroke::new(1., theme::white(18)))
+        .fill(pal().fill)
+        .stroke(Stroke::new(1., theme::tint(18)))
         .corner_radius(8)
         .inner_margin(egui::Margin::symmetric(6, 3))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.;
                 swatch(ui, c, 18.);
-                ui.label(RichText::new(c.hex()).monospace().size(12.).color(LABEL));
+                ui.label(
+                    RichText::new(c.hex())
+                        .monospace()
+                        .size(12.)
+                        .color(pal().label),
+                );
                 if removable && ui.small_button("×").on_hover_text("Remove").clicked() {
                     on_remove();
                 }

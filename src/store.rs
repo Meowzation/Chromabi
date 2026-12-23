@@ -17,6 +17,7 @@ pub struct AppSettings {
     pub max_attempts: u32,
     /// Ignore the physical mouse while searching (Ctrl+Shift+S stops).
     pub lock_mouse: bool,
+    pub light_mode: bool,
 }
 
 impl Default for AppSettings {
@@ -27,6 +28,7 @@ impl Default for AppSettings {
             hdr: false,
             max_attempts: 500,
             lock_mouse: true,
+            light_mode: false,
         }
     }
 }

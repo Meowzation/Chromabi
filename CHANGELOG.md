@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Light mode (Settings → Appearance)
+
 ## 0.1.0
 
 First release.
