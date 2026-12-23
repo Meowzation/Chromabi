@@ -127,6 +127,17 @@ fn key_down(vk: u16) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
 }
 
+/// Down now, or tapped since the last call. A quick tap can start and end
+/// between two checks, so looking only at "down now" misses it.
+fn key_pressed(vk: u16) -> bool {
+    unsafe { GetAsyncKeyState(vk as i32) != 0 }
+}
+
+/// Was Esc pressed since the last call?
+pub fn esc_pressed() -> bool {
+    key_pressed(VK_ESCAPE)
+}
+
 pub fn cursor_pos() -> (i32, i32) {
     let mut p = POINT { x: 0, y: 0 };
     unsafe {
@@ -136,8 +147,8 @@ pub fn cursor_pos() -> (i32, i32) {
 }
 
 /// Screen pixel under the cursor (for the eyedropper) and whether the left
-/// button / Esc are down.
-pub fn screen_pixel_at_cursor() -> (Rgb, bool, bool) {
+/// button was pressed.
+pub fn screen_pixel_at_cursor() -> (Rgb, bool) {
     let (x, y) = cursor_pos();
     let c = unsafe {
         let dc = GetDC(std::ptr::null_mut());
@@ -146,7 +157,7 @@ pub fn screen_pixel_at_cursor() -> (Rgb, bool, bool) {
         c
     };
     let rgb = Rgb::new(c as u8, (c >> 8) as u8, (c >> 16) as u8);
-    (rgb, key_down(VK_LBUTTON), key_down(VK_ESCAPE))
+    (rgb, key_pressed(VK_LBUTTON))
 }
 
 /// Calls `on_toggle` on every Ctrl+Shift+S press, from a background thread,

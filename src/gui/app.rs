@@ -705,6 +705,7 @@ impl App {
                         .on_hover_text("Click anywhere on screen to take that color. Esc cancels.")
                         .clicked()
                     {
+                        chromabi::win::esc_pressed(); // forget earlier presses
                         self.eyedropper = Some(Eyedropper {
                             armed: false,
                             color: Rgb::default(),
@@ -1404,7 +1405,11 @@ impl App {
     fn eyedropper_tick(&mut self, ctx: &egui::Context) {
         #[cfg(windows)]
         if let Some(e) = &mut self.eyedropper {
-            let (color, down, esc) = chromabi::win::screen_pixel_at_cursor();
+            let (color, down) = chromabi::win::screen_pixel_at_cursor();
+            // Chromabi usually has the keyboard; the other check covers when
+            // it doesn't.
+            let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                | chromabi::win::esc_pressed();
             e.color = color;
             if let Some(m) = &e.magnifier {
                 m.update();
