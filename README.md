@@ -17,7 +17,7 @@ Windows may warn about an unknown publisher because the exe isn't signed.
 
 1. Run Chromabi as administrator and choose your colors.
 2. In the game, open the Dyeing Form and select a part.
-3. Press **Ctrl+Shift+S**. Press it again, or **Esc**, to stop.
+3. Press **Ctrl+Shift+S**. Press it again to stop.
 4. When it finds a match, press **Start** in the game to dye.
 
 See-through game windows may not work yet.

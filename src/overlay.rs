@@ -1,7 +1,7 @@
 //! Pictures that float on screen, and where they go. The windows showing them
 //! are in `win.rs`.
 //!
-//! - "Press Esc or Ctrl+Shift+S to stop", beside the Dyeing Form during a
+//! - "Press Ctrl+Shift+S again to stop", beside the Dyeing Form during a
 //!   search. It never changes, so `tools/make_overlay.py` draws it ahead of time.
 //! - The eyedropper's magnifier, above the mouse.
 

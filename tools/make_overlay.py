@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 # Key names are brighter than the words around them, like values vs. titles.
-TEXT = [("Press ", 0.72), ("Esc", 1), (" or ", 0.72), ("Ctrl+Shift+S", 1), (" to stop", 0.72)]
+TEXT = [("Press ", 0.72), ("Ctrl+Shift+S", 1), (" again to stop", 0.72)]
 PAD_X, PAD_Y, RADIUS, SIZE, SS = 12, 8, 12, 13, 8
 
 

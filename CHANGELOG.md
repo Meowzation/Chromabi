@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- A small overlay beside the Dyeing Form says "Press Esc or Ctrl+Shift+S to
+- A small overlay beside the Dyeing Form says "Press Ctrl+Shift+S again to
   stop" while searching. Clicks go through it and it never covers the form.
+- Esc no longer stops a search; Ctrl+Shift+S does.
 - The eyedropper shows a magnifier above the mouse, with the pixel you'd take
   outlined.
 - Favorites: **Add** puts a favorite's colors into the current target next to
@@ -32,7 +33,7 @@
 - Ctrl+Shift+S works from Chromabi's own window too: it brings Mabinogi to the
   front and starts (after you let go of the keys).
 - New setting, on by default: lock the mouse while searching. Your mouse is
-  ignored until the search ends; Ctrl+Shift+S or Esc stop it.
+  ignored until the search ends; Ctrl+Shift+S stops it.
 - Favorites tab: the import note wraps instead of pushing the card past the
   window edge.
 - Korean favorite names from madye use the system's Korean font.
@@ -55,7 +56,7 @@
 
 - Windows app (0.1.0-test.1): English UI with Dye, Favorites, History and
   Settings tabs; Ctrl+Shift+S start/stop from the game; press-hold-release
-  clicks; stops when you move the mouse, press Esc or leave the game; screen
+  clicks; stops when you move the mouse or leave the game; screen
   eyedropper; madye favorites import (file picker or drag and drop); HDR
   setting; restart-as-administrator prompt; practice demo form.
 - Starting from Chromabi's Start button brings the game to the front; if
