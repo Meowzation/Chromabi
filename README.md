@@ -1,6 +1,6 @@
 # Chromabi
 
-Finds the dye color you want in Mabinogi (PC). Inspired by
+Finds the dye color you want in Mabinogi. Inspired by
 [madye](https://madyedev.github.io/).
 
 - Search for one or several colors
