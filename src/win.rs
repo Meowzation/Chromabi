@@ -4,19 +4,20 @@
 #![allow(clippy::upper_case_acronyms)]
 
 use crate::color::Rgb;
-use crate::detect;
+use crate::detect::{self, PaletteRect};
 use crate::frame::Frame;
 use crate::session::{CursorWatch, Event, Game, Outcome};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC,
-    GetPixel, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
-    DIB_RGB_COLORS, SRCCOPY,
+    GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CAPTUREBLT, DIB_RGB_COLORS,
+    HBITMAP, HDC, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows_sys::Win32::Security::{
     GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
@@ -26,7 +27,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThreadId, OpenProcessToken,
 };
 use windows_sys::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN,
@@ -34,10 +35,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, MessageBoxW, PostThreadMessageW, SetCursorPos,
-    SetForegroundWindow, SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, HC_ACTION,
-    MB_ICONERROR, MB_OK, MSG, MSLLHOOKSTRUCT, SW_RESTORE, SW_SHOWNORMAL, WH_MOUSE_LL, WM_QUIT,
+    CallNextHookEx, CreateWindowExW, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
+    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    MessageBoxW, PostThreadMessageW, SetCursorPos, SetForegroundWindow, SetWindowsHookExW,
+    ShowWindow, UnhookWindowsHookEx, UpdateLayeredWindow, HC_ACTION, MB_ICONERROR, MB_OK, MSG,
+    MSLLHOOKSTRUCT, SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, ULW_ALPHA, WH_MOUSE_LL, WM_APP,
+    WM_QUIT, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -251,14 +255,9 @@ fn tap_alt() {
     }
 }
 
-/// Captures a rectangle of the screen (physical pixels).
-fn grab(x: i32, y: i32, w: u32, h: u32) -> Result<Frame, String> {
+/// A top-down 32-bit bitmap and its pixels (BGRA), or null.
+unsafe fn bitmap(dc: HDC, w: u32, h: u32) -> (HBITMAP, *mut core::ffi::c_void) {
     unsafe {
-        let screen = GetDC(std::ptr::null_mut());
-        if screen.is_null() {
-            return Err("Screen capture failed (no desktop).".into());
-        }
-        let mem = CreateCompatibleDC(screen);
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -271,13 +270,26 @@ fn grab(x: i32, y: i32, w: u32, h: u32) -> Result<Frame, String> {
         };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
         let bmp = CreateDIBSection(
-            mem,
+            dc,
             &info,
             DIB_RGB_COLORS,
             &mut bits,
             std::ptr::null_mut(),
             0,
         );
+        (bmp, bits)
+    }
+}
+
+/// Captures a rectangle of the screen (physical pixels).
+fn grab(x: i32, y: i32, w: u32, h: u32) -> Result<Frame, String> {
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        if screen.is_null() {
+            return Err("Screen capture failed (no desktop).".into());
+        }
+        let mem = CreateCompatibleDC(screen);
+        let (bmp, bits) = bitmap(mem, w, h);
         if bmp.is_null() || bits.is_null() {
             DeleteDC(mem);
             ReleaseDC(std::ptr::null_mut(), screen);
@@ -402,6 +414,155 @@ impl Drop for MouseLock {
     }
 }
 
+/// The "how to stop" overlay (see [`crate::overlay`]): always on top, ignores
+/// the mouse and never takes focus from the game. Closed when dropped.
+struct StopOverlay {
+    thread_id: u32,
+    thread: Option<std::thread::JoinHandle<()>>,
+    size: (i32, i32),
+    /// Palette position (screen) it was last placed for.
+    placed_for: Option<(i32, i32)>,
+}
+
+/// Thread message: show the overlay at (wParam, lParam).
+const WM_SHOW_AT: u32 = WM_APP + 1;
+
+impl StopOverlay {
+    fn start(dpi: u32) -> Option<Self> {
+        let picture = crate::overlay::image(dpi);
+        let size = (picture.width() as i32, picture.height() as i32);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_TOPMOST
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW,
+                wide("STATIC").as_ptr(),
+                wide("Chromabi overlay").as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                size.0,
+                size.1,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            );
+            let _ = tx.send((!hwnd.is_null()).then(|| GetCurrentThreadId()));
+            if hwnd.is_null() {
+                return;
+            }
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                if msg.hwnd.is_null() && msg.message == WM_SHOW_AT {
+                    let at = POINT {
+                        x: msg.wParam as i32,
+                        y: msg.lParam as i32,
+                    };
+                    if paint_layered(hwnd, at, &picture) {
+                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    }
+                } else {
+                    DispatchMessageW(&msg);
+                }
+            }
+            DestroyWindow(hwnd);
+        });
+        match rx.recv() {
+            Ok(Some(thread_id)) => Some(Self {
+                thread_id,
+                thread: Some(thread),
+                size,
+                placed_for: None,
+            }),
+            _ => {
+                let _ = thread.join();
+                None
+            }
+        }
+    }
+
+    /// Moves beside the form whose palette is at this screen position.
+    /// Returns the new position if it moved.
+    fn follow(&mut self, palette: (i32, i32), game: HWND) -> Option<(i32, i32)> {
+        if self.placed_for == Some(palette) {
+            return None;
+        }
+        self.placed_for = Some(palette);
+        let m = unsafe {
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST), &mut info);
+            info.rcMonitor
+        };
+        let at = crate::overlay::place(palette, self.size, (m.left, m.top, m.right, m.bottom))?;
+        unsafe {
+            PostThreadMessageW(self.thread_id, WM_SHOW_AT, at.0 as WPARAM, at.1 as LPARAM);
+        }
+        Some(at)
+    }
+}
+
+impl Drop for StopOverlay {
+    fn drop(&mut self) {
+        unsafe {
+            PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
+        }
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Puts a picture with see-through pixels into a layered window at `at`.
+unsafe fn paint_layered(hwnd: HWND, at: POINT, picture: &image::RgbaImage) -> bool {
+    let (w, h) = picture.dimensions();
+    unsafe {
+        let dc = CreateCompatibleDC(std::ptr::null_mut());
+        let (bmp, bits) = bitmap(dc, w, h);
+        if bmp.is_null() || bits.is_null() {
+            DeleteDC(dc);
+            return false;
+        }
+        let out = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
+        for (o, p) in out.chunks_exact_mut(4).zip(picture.pixels()) {
+            // Windows wants BGRA with the color already multiplied by alpha.
+            let [r, g, b, a] = p.0;
+            let mul = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
+            o.copy_from_slice(&[mul(b), mul(g), mul(r), a]);
+        }
+        let old = SelectObject(dc, bmp);
+        let size = SIZE {
+            cx: w as i32,
+            cy: h as i32,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let ok = UpdateLayeredWindow(
+            hwnd,
+            std::ptr::null_mut(),
+            &at,
+            &size,
+            dc,
+            &POINT { x: 0, y: 0 },
+            0,
+            &blend,
+            ULW_ALPHA,
+        );
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        ok != 0
+    }
+}
+
 /// The real game, driven through screen capture and mouse input.
 pub struct WinGame {
     hwnd: Hwnd,
@@ -413,6 +574,7 @@ pub struct WinGame {
     /// across several checks counts as the user taking the mouse.
     cursor: CursorWatch,
     mouse_lock: Option<MouseLock>,
+    overlay: Option<StopOverlay>,
     pub click_hold_ms: u64,
     log: RunLog,
     stop: Arc<AtomicBool>,
@@ -432,6 +594,7 @@ impl WinGame {
             client_origin: (0, 0),
             cursor: CursorWatch::default(),
             mouse_lock: None,
+            overlay: None,
             click_hold_ms,
             log: RunLog::off(),
             stop,
@@ -449,6 +612,24 @@ impl WinGame {
         };
         self.log.line(state.into());
         self
+    }
+
+    /// Shows how to stop beside the Dyeing Form for this run.
+    pub fn with_stop_overlay(mut self) -> Self {
+        self.overlay = StopOverlay::start(unsafe { GetDpiForWindow(self.hwnd.get()) });
+        if self.overlay.is_none() {
+            self.log.line("couldn't show the overlay".into());
+        }
+        self
+    }
+
+    /// Keeps the overlay beside the form; `palette` is relative to the region.
+    fn place_overlay(&mut self, palette: PaletteRect) {
+        let at = self.to_screen(palette.x as i32, palette.y as i32);
+        let game = self.hwnd.get();
+        if let Some(p) = self.overlay.as_mut().and_then(|o| o.follow(at, game)) {
+            self.log.line(format!("overlay at {p:?}"));
+        }
     }
 
     /// Records this run in `last-run.log` (auto-find runs only, so a one-off
@@ -502,7 +683,8 @@ impl Game for WinGame {
                 (r.right - r.left) as u32,
                 (r.bottom - r.top) as u32,
             )?;
-            if detect::find_palette(&f).is_some() {
+            if let Some(p) = detect::find_palette(&f) {
+                self.place_overlay(p);
                 return Ok(f);
             }
             self.region = None; // window or form moved; search the whole client
@@ -518,6 +700,10 @@ impl Game for WinGame {
             bottom: (p.y as i32 + 510).min(ch as i32),
         };
         self.region = Some(r);
+        self.place_overlay(PaletteRect {
+            x: p.x - r.left as u32,
+            y: p.y - r.top as u32,
+        });
         let mut px = Vec::with_capacity(((r.right - r.left) * (r.bottom - r.top)) as usize);
         for y in r.top..r.bottom {
             for x in r.left..r.right {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A small overlay beside the Dyeing Form says "Press Esc or Ctrl+Shift+S to
+  stop" while searching. Clicks go through it and it never covers the form.
 - Renamed from MabiDye to Chromabi.
 - Settings, favorites, history and the last-run files are saved in
   `%APPDATA%\Chromabi`, so the exe can be kept anywhere. Data from earlier test

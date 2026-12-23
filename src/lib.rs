@@ -7,6 +7,7 @@ pub mod detect;
 pub mod frame;
 pub mod madye;
 pub mod ocr;
+pub mod overlay;
 pub mod plan;
 pub mod session;
 pub mod sim;

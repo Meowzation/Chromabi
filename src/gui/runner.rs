@@ -112,7 +112,8 @@ pub fn start_window(
         stop.clone(),
         reporter(tx.clone(), ctx.clone()),
     )
-    .with_run_log();
+    .with_run_log()
+    .with_stop_overlay();
     let game = if settings.lock_mouse {
         game.with_mouse_lock()
     } else {
