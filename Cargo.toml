@@ -1,6 +1,6 @@
 [package]
 name = "chromabi"
-version = "0.1.0-test.13"
+version = "0.1.0-test.14"
 edition = "2021"
 rust-version = "1.94"
 description = "Dye helper for Mabinogi: finds your target colors in the dye minigame."

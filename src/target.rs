@@ -51,6 +51,18 @@ impl Target {
         }
     }
 
+    /// Accepts these colors too, skipping ones already there. Returns how many
+    /// were added.
+    pub fn add_colors(&mut self, colors: &[Rgb]) -> usize {
+        let before = self.colors.len();
+        for c in colors {
+            if !self.colors.contains(c) {
+                self.colors.push(*c);
+            }
+        }
+        self.colors.len() - before
+    }
+
     /// Display label: the name, or the color codes.
     pub fn label(&self) -> String {
         if !self.name.trim().is_empty() {
@@ -122,6 +134,16 @@ mod tests {
     use super::*;
 
     const WHITE: Rgb = Rgb::new(255, 255, 255);
+
+    #[test]
+    fn adding_a_favorite_keeps_the_target_and_skips_duplicates() {
+        let (pink, black) = (Rgb::new(251, 177, 173), Rgb::new(0, 0, 0));
+        let mut t = Target::single(WHITE, 3, Tolerance::MaxChannel(2));
+        assert_eq!(t.add_colors(&[pink, WHITE, black, pink]), 2);
+        assert_eq!(t.colors, [WHITE, pink, black]);
+        assert_eq!((t.matches, t.tolerance), (3, Tolerance::MaxChannel(2)));
+        assert_eq!(t.add_colors(&[pink]), 0);
+    }
 
     #[test]
     fn three_whites_like_kivs_clip() {

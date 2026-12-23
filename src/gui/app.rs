@@ -53,6 +53,8 @@ struct Eyedropper {
     /// Ignore the click that started it until the button is released.
     armed: bool,
     color: Rgb,
+    #[cfg(windows)]
+    magnifier: Option<chromabi::win::Magnifier>,
 }
 
 pub struct App {
@@ -695,6 +697,9 @@ impl App {
                         self.eyedropper = Some(Eyedropper {
                             armed: false,
                             color: Rgb::default(),
+                            magnifier: chromabi::win::Magnifier::start(
+                                ui.ctx().pixels_per_point(),
+                            ),
                         });
                     }
                 });
@@ -914,6 +919,7 @@ impl App {
                     .color(LABEL_3),
             );
             let mut use_i = None;
+            let mut add_i = None;
             let mut del_i = None;
             // (from, to): move favorite `from` so it lands before index `to`.
             let mut moved: Option<(usize, usize)> = None;
@@ -964,8 +970,23 @@ impl App {
                                     if ui.small_button("Delete").clicked() {
                                         del_i = Some(i);
                                     }
-                                    if ui.small_button("Use").clicked() {
+                                    if ui
+                                        .small_button("Use")
+                                        .on_hover_text(
+                                            "Search for this instead of the current target.",
+                                        )
+                                        .clicked()
+                                    {
                                         use_i = Some(i);
+                                    }
+                                    if ui
+                                        .small_button("Add")
+                                        .on_hover_text(
+                                            "Also accept this color in the current search.",
+                                        )
+                                        .clicked()
+                                    {
+                                        add_i = Some(i);
                                     }
                                 },
                             );
@@ -1033,6 +1054,16 @@ impl App {
                 self.data.current = self.data.favorites[i].clone();
                 self.tab = Tab::Dye;
                 self.changed();
+            }
+            if let Some(i) = add_i {
+                let added = self.data.current.add_colors(&self.data.favorites[i].colors);
+                let n = self.data.current.colors.len();
+                if added == 0 {
+                    self.toast("Already in your target.", Tone::Info);
+                } else {
+                    self.changed();
+                    self.toast(format!("Added. Now looking for {n} colors."), Tone::Good);
+                }
             }
             if let Some(i) = del_i {
                 self.data.favorites.remove(i);
@@ -1350,6 +1381,9 @@ impl App {
         if let Some(e) = &mut self.eyedropper {
             let (color, down, esc) = chromabi::win::screen_pixel_at_cursor();
             e.color = color;
+            if let Some(m) = &e.magnifier {
+                m.update();
+            }
             if esc {
                 self.eyedropper = None;
             } else if !e.armed {
@@ -1360,7 +1394,7 @@ impl App {
                 self.picker = [c.r, c.g, c.b];
                 self.hex_input = c.hex();
             }
-            ctx.request_repaint_after(Duration::from_millis(30));
+            ctx.request_repaint_after(Duration::from_millis(15));
         }
         #[cfg(not(windows))]
         let _ = ctx;

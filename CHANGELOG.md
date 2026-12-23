@@ -4,6 +4,10 @@
 
 - A small overlay beside the Dyeing Form says "Press Esc or Ctrl+Shift+S to
   stop" while searching. Clicks go through it and it never covers the form.
+- The eyedropper shows a magnifier above the mouse, with the pixel you'd take
+  outlined.
+- Favorites: **Add** puts a favorite's colors into the current target next to
+  the ones already there. **Use** still replaces the target.
 - Renamed from MabiDye to Chromabi.
 - Settings, favorites, history and the last-run files are saved in
   `%APPDATA%\Chromabi`, so the exe can be kept anywhere. Data from earlier test

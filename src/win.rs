@@ -15,7 +15,7 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC,
-    GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA,
+    GetMonitorInfoW, GetPixel, MonitorFromPoint, ReleaseDC, SelectObject, AC_SRC_ALPHA,
     AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CAPTUREBLT, DIB_RGB_COLORS,
     HBITMAP, HDC, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
@@ -414,23 +414,20 @@ impl Drop for MouseLock {
     }
 }
 
-/// The "how to stop" overlay (see [`crate::overlay`]): always on top, ignores
-/// the mouse and never takes focus from the game. Closed when dropped.
-struct StopOverlay {
+/// A small picture floating above everything: ignores the mouse and never
+/// takes focus from the game. Closed when dropped.
+struct FloatingPicture {
     thread_id: u32,
     thread: Option<std::thread::JoinHandle<()>>,
-    size: (i32, i32),
-    /// Palette position (screen) it was last placed for.
-    placed_for: Option<(i32, i32)>,
+    pictures: std::sync::mpsc::Sender<(POINT, image::RgbaImage)>,
 }
 
-/// Thread message: show the overlay at (wParam, lParam).
-const WM_SHOW_AT: u32 = WM_APP + 1;
+/// Thread message: a new picture is waiting in the channel.
+const WM_NEW_PICTURE: u32 = WM_APP + 1;
 
-impl StopOverlay {
-    fn start(dpi: u32) -> Option<Self> {
-        let picture = crate::overlay::image(dpi);
-        let size = (picture.width() as i32, picture.height() as i32);
+impl FloatingPicture {
+    fn start(title: &'static str) -> Option<Self> {
+        let (pictures, waiting) = std::sync::mpsc::channel::<(POINT, image::RgbaImage)>();
         let (tx, rx) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || unsafe {
             let hwnd = CreateWindowExW(
@@ -440,12 +437,12 @@ impl StopOverlay {
                     | WS_EX_NOACTIVATE
                     | WS_EX_TOOLWINDOW,
                 wide("STATIC").as_ptr(),
-                wide("Chromabi overlay").as_ptr(),
+                wide(title).as_ptr(),
                 WS_POPUP,
                 0,
                 0,
-                size.0,
-                size.1,
+                1,
+                1,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 GetModuleHandleW(std::ptr::null()),
@@ -455,15 +452,16 @@ impl StopOverlay {
             if hwnd.is_null() {
                 return;
             }
+            let mut shown = false;
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-                if msg.hwnd.is_null() && msg.message == WM_SHOW_AT {
-                    let at = POINT {
-                        x: msg.wParam as i32,
-                        y: msg.lParam as i32,
-                    };
-                    if paint_layered(hwnd, at, &picture) {
-                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                if msg.hwnd.is_null() && msg.message == WM_NEW_PICTURE {
+                    // Only the newest matters if several piled up.
+                    if let Some((at, picture)) = waiting.try_iter().last() {
+                        if paint_layered(hwnd, at, &picture) && !shown {
+                            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                            shown = true;
+                        }
                     }
                 } else {
                     DispatchMessageW(&msg);
@@ -475,8 +473,7 @@ impl StopOverlay {
             Ok(Some(thread_id)) => Some(Self {
                 thread_id,
                 thread: Some(thread),
-                size,
-                placed_for: None,
+                pictures,
             }),
             _ => {
                 let _ = thread.join();
@@ -485,34 +482,94 @@ impl StopOverlay {
         }
     }
 
-    /// Moves beside the form whose palette is at this screen position.
-    /// Returns the new position if it moved.
-    fn follow(&mut self, palette: (i32, i32), game: HWND) -> Option<(i32, i32)> {
-        if self.placed_for == Some(palette) {
-            return None;
-        }
-        self.placed_for = Some(palette);
-        let m = unsafe {
-            let mut info: MONITORINFO = std::mem::zeroed();
-            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-            GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST), &mut info);
-            info.rcMonitor
-        };
-        let at = crate::overlay::place(palette, self.size, (m.left, m.top, m.right, m.bottom))?;
+    fn show(&self, at: (i32, i32), picture: image::RgbaImage) {
+        let _ = self.pictures.send((POINT { x: at.0, y: at.1 }, picture));
         unsafe {
-            PostThreadMessageW(self.thread_id, WM_SHOW_AT, at.0 as WPARAM, at.1 as LPARAM);
+            PostThreadMessageW(self.thread_id, WM_NEW_PICTURE, 0, 0);
         }
-        Some(at)
     }
 }
 
-impl Drop for StopOverlay {
+impl Drop for FloatingPicture {
     fn drop(&mut self) {
         unsafe {
             PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
         }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+    }
+}
+
+/// The monitor at a screen position: its bounds (left, top, right, bottom).
+fn monitor_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info);
+        let m = info.rcMonitor;
+        (m.left, m.top, m.right, m.bottom)
+    }
+}
+
+/// The "how to stop" overlay beside the Dyeing Form (see [`crate::overlay`]).
+struct StopOverlay {
+    window: FloatingPicture,
+    picture: image::RgbaImage,
+    /// Palette position (screen) it was last placed for.
+    placed_for: Option<(i32, i32)>,
+}
+
+impl StopOverlay {
+    fn start(dpi: u32) -> Option<Self> {
+        Some(Self {
+            window: FloatingPicture::start("Chromabi overlay")?,
+            picture: crate::overlay::image(dpi),
+            placed_for: None,
+        })
+    }
+
+    /// Moves beside the form whose palette is at this screen position.
+    /// Returns the new position if it moved.
+    fn follow(&mut self, palette: (i32, i32)) -> Option<(i32, i32)> {
+        if self.placed_for == Some(palette) {
+            return None;
+        }
+        self.placed_for = Some(palette);
+        let size = (self.picture.width() as i32, self.picture.height() as i32);
+        let at = crate::overlay::place(palette, size, monitor_at(palette.0, palette.1))?;
+        self.window.show(at, self.picture.clone());
+        Some(at)
+    }
+}
+
+/// The eyedropper's magnifier: enlarged pixels above the mouse, with the one
+/// that would be taken outlined. Closed when dropped.
+pub struct Magnifier {
+    window: FloatingPicture,
+    zoom: u32,
+}
+
+impl Magnifier {
+    /// `scale` is the display scale (1.0 = 100%).
+    pub fn start(scale: f32) -> Option<Self> {
+        Some(Self {
+            window: FloatingPicture::start("Chromabi magnifier")?,
+            zoom: (crate::overlay::ZOOM as f32 * scale).round().max(1.) as u32,
+        })
+    }
+
+    /// Follows the mouse.
+    pub fn update(&self) {
+        use crate::overlay::{magnified, place_magnifier, PIXELS};
+        let (x, y) = cursor_pos();
+        let half = PIXELS as i32 / 2;
+        if let Ok(f) = grab(x - half, y - half, PIXELS, PIXELS) {
+            let picture = magnified(&f, self.zoom);
+            let size = (picture.width() as i32, picture.height() as i32);
+            let at = place_magnifier((x, y), size, monitor_at(x, y));
+            self.window.show(at, picture);
         }
     }
 }
@@ -626,8 +683,7 @@ impl WinGame {
     /// Keeps the overlay beside the form; `palette` is relative to the region.
     fn place_overlay(&mut self, palette: PaletteRect) {
         let at = self.to_screen(palette.x as i32, palette.y as i32);
-        let game = self.hwnd.get();
-        if let Some(p) = self.overlay.as_mut().and_then(|o| o.follow(at, game)) {
+        if let Some(p) = self.overlay.as_mut().and_then(|o| o.follow(at)) {
             self.log.line(format!("overlay at {p:?}"));
         }
     }
