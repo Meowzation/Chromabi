@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Light mode (Settings → Appearance)
 - Esc stops a search too
-- Fixed: a quick tap of Esc now closes the eyedropper
+- Fixed: a quick tap of Esc now closes the eyedropper and its magnifier
 
 ## 0.1.0
 
