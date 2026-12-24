@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Light mode (Settings → Appearance)
+- Esc stops a search too
 - Fixed: a quick tap of Esc now closes the eyedropper
 
 ## 0.1.0

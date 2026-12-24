@@ -355,7 +355,7 @@ fn send_button(flags: u32) {
 
 /// While a run is going, ignores the physical mouse (moves, clicks, wheel) so
 /// it can't knock the aim off. Chromabi's own input passes. The keyboard is
-/// untouched, so Ctrl+Shift+S still stops the run. Released when
+/// untouched, so Ctrl+Shift+S and Esc still stop the run. Released when
 /// dropped, and by Windows if Chromabi exits.
 pub struct MouseLock {
     thread_id: u32,
@@ -845,6 +845,9 @@ impl WinGame {
     fn abort_reason(&mut self) -> Option<String> {
         if self.stop.load(Ordering::Relaxed) {
             return Some("Stopped.".into());
+        }
+        if esc_pressed() {
+            return Some("Stopped (Esc).".into());
         }
         let fg = unsafe { GetForegroundWindow() };
         if fg != self.hwnd.get() {

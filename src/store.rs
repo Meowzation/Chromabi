@@ -15,7 +15,7 @@ pub struct AppSettings {
     /// The monitor runs Windows HDR: allow for shifted capture colors.
     pub hdr: bool,
     pub max_attempts: u32,
-    /// Ignore the physical mouse while searching (Ctrl+Shift+S stops).
+    /// Ignore the physical mouse while searching (Ctrl+Shift+S or Esc stop).
     pub lock_mouse: bool,
     pub light_mode: bool,
 }

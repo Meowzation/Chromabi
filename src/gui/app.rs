@@ -813,7 +813,7 @@ impl App {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new("Stop   Ctrl+Shift+S").color(pal().label),
+                                RichText::new("Stop   Ctrl+Shift+S / Esc").color(pal().label),
                             )
                             .fill(theme::with_alpha(theme::RED, 0.55)),
                         )
@@ -895,7 +895,7 @@ impl App {
                     RichText::new(
                         "Open the Dyeing Form and select a part, then press Ctrl+Shift+S in the game. \
                          Chromabi stops with the colors locked; you press Start. \
-                         Press it again to stop.",
+                         Press it again, or Esc, to stop.",
                     )
                     .color(pal().label_3),
                 );
@@ -1281,7 +1281,7 @@ impl App {
                 egui::Label::new(
                     RichText::new(
                         "Your mouse is ignored until the search ends, so it can't knock the aim \
-                         off. Press Ctrl+Shift+S again to stop.",
+                         off. Press Esc or Ctrl+Shift+S to stop.",
                     )
                     .size(12.)
                     .color(pal().label_3),

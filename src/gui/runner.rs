@@ -104,6 +104,7 @@ pub fn start_window(
             "Couldn't bring the game to the front. Click the game, then press Ctrl+Shift+S.".into(),
         );
     }
+    win::esc_pressed(); // forget earlier presses
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel();
     let game = win::WinGame::new(
