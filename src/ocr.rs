@@ -301,7 +301,8 @@ pub fn read_result(frame: &Frame, palette: PaletteRect, slot: usize) -> Option<R
                 Some(v) if v == rgb => HexCheck::Agrees,
                 // A confident hex reading that disagrees means something is off:
                 // refuse the whole slot rather than guess.
-                _ => return None,
+                _ if h.worst <= STRICT_GLYPH_SCORE => return None,
+                _ => HexCheck::Unreadable,
             }
         }
         _ => HexCheck::Unreadable,

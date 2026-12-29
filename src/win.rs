@@ -798,11 +798,12 @@ impl Game for WinGame {
     fn click(&mut self, x: i32, y: i32) {
         self.move_mouse(x, y);
         self.log.line(format!("click ({x},{y})"));
-        std::thread::sleep(Duration::from_millis(self.click_hold_ms.max(10)));
+        let wait = Duration::from_millis(self.click_hold_ms.max(10));
+        std::thread::sleep(wait);
         send_button(MOUSEEVENTF_LEFTDOWN);
-        std::thread::sleep(Duration::from_millis(self.click_hold_ms.max(10)));
+        std::thread::sleep(wait);
         send_button(MOUSEEVENTF_LEFTUP);
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(wait);
     }
 
     fn sleep_ms(&mut self, ms: u64) {

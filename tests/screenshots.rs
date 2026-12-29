@@ -310,3 +310,17 @@ fn works_with_any_ui_color() {
         }
     }
 }
+
+#[test]
+fn shaky_hex_letter_does_not_hide_clear_decimals() {
+    use chromabi::session::{form_state, FormState};
+    let f = fixture("sdr_dark_locked_shaky_e.png");
+    let pal = detect::find_palette(&f).unwrap();
+    let want = codes(["9EB7B5", "675147", "F77A89", "507856", "EBBB94"]);
+    let got: Vec<Rgb> = ocr::read_results(&f, pal)
+        .iter()
+        .map(|r| r.expect("slot readable").rgb)
+        .collect();
+    assert_eq!(got, want.to_vec());
+    assert_eq!(form_state(&f, pal), FormState::Locked);
+}

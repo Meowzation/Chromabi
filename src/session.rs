@@ -59,6 +59,7 @@ pub struct Settings {
     pub poll_ms: u64,
     /// Give up waiting for a reaction after this long.
     pub react_timeout_ms: u64,
+    pub pick_timeout_ms: u64,
     /// The dye window can vanish for a moment while the game redraws it
     /// (after Pick Color or Cancel); only give up after this long.
     pub lost_timeout_ms: u64,
@@ -77,9 +78,10 @@ impl Default for Settings {
             tries_per_palette: 3,
             poll_ms: 16,
             react_timeout_ms: 1500,
+            pick_timeout_ms: 600,
             lost_timeout_ms: 3000,
             stable_polls: 4,
-            pick_presses: 3,
+            pick_presses: 6,
         }
     }
 }
@@ -371,17 +373,35 @@ impl<'a, G: Game> Session<'a, G> {
                 self.game.move_mouse(mx, my);
                 // The first spot also waits for Pick Color to take effect.
                 let timeout = if i == 0 {
-                    self.settings.react_timeout_ms
+                    self.settings.pick_timeout_ms
                 } else {
                     200
                 };
-                seen = self.wait_for_within(timeout, |f, p| {
-                    let c = find_cursors(f, p);
-                    plan::shape_from_cursors(&c)
-                        .map(|(s, center)| (s, center, c, detect::extract_palette(f, p)))
-                })?;
+                let need = self.settings.stable_polls;
+                let mut partial: Option<(Vec<Cursor>, u32)> = None;
+                seen = self
+                    .wait_for_within(timeout, |f, p| {
+                        let c = find_cursors(f, p);
+                        if let Some((s, center)) = plan::shape_from_cursors(&c) {
+                            return Some(Some((s, center, c, detect::extract_palette(f, p))));
+                        }
+                        let n = match &partial {
+                            Some((last, n)) if *last == c => n + 1,
+                            _ => 1,
+                        };
+                        let hidden = !c.is_empty() && n >= need;
+                        partial = Some((c, n));
+                        hidden.then_some(None)
+                    })?
+                    .flatten();
                 if seen.is_some() {
                     break;
+                }
+                if i == 0 && !picking {
+                    let (f, p) = self.capture_palette()?;
+                    if form_state(&f, p) == FormState::Ready {
+                        break;
+                    }
                 }
             }
             if seen.is_some() || picking {
