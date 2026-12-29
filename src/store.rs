@@ -1,6 +1,7 @@
 //! Saved settings, favorites and history (one JSON file).
 
 use crate::color::Rgb;
+use crate::hotkey::Hotkey;
 use crate::target::Target;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
+    pub hotkey: Hotkey,
     /// Title of the game window.
     pub window_title: String,
     /// How long the mouse button is held down per click.
@@ -15,7 +17,7 @@ pub struct AppSettings {
     /// The monitor runs Windows HDR: allow for shifted capture colors.
     pub hdr: bool,
     pub max_attempts: u32,
-    /// Ignore the physical mouse while searching (Ctrl+Shift+S or Esc stop).
+    /// Ignore the physical mouse while searching (the hotkey or Esc stop).
     pub lock_mouse: bool,
     pub light_mode: bool,
 }
@@ -23,6 +25,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            hotkey: Hotkey::default(),
             window_title: "Mabinogi".into(),
             click_hold_ms: 30,
             hdr: false,
@@ -196,6 +199,7 @@ mod tests {
         t.required[2] = true;
         d.favorites.push(t.clone());
         d.settings.hdr = true;
+        d.settings.hotkey = Hotkey::parse("F8").unwrap();
         save(&path, &d).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
@@ -207,6 +211,7 @@ mod tests {
         std::fs::write(&path, r#"{"settings":{"hdr":true}}"#).unwrap();
         let (p, msg) = load(&path);
         assert!(msg.is_none() && p.settings.hdr && p.settings.window_title == "Mabinogi");
+        assert_eq!(p.settings.hotkey, Hotkey::default());
         std::fs::write(&path, "{broken").unwrap();
         let (p, msg) = load(&path);
         assert_eq!(p, AppData::default());

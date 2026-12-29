@@ -95,14 +95,15 @@ pub fn start_window(
     ctx: &egui::Context,
 ) -> Result<Run, String> {
     use chromabi::win;
-    // Let go of Ctrl+Shift+S first, so the game doesn't see them with our clicks.
-    win::wait_keys_released(800);
+    // Let go of the hotkey first, so the game doesn't see it with our clicks.
+    win::wait_keys_released(settings.hotkey, 800);
     let hwnd = win::find_window(title)
         .ok_or_else(|| format!("Couldn't find the \"{title}\" window. Is the game running?"))?;
     if focus && !win::focus_window(hwnd) {
-        return Err(
-            "Couldn't bring the game to the front. Click the game, then press Ctrl+Shift+S.".into(),
-        );
+        return Err(format!(
+            "Couldn't bring the game to the front. Click the game, then press {}.",
+            settings.hotkey
+        ));
     }
     win::esc_pressed(); // forget earlier presses
     let stop = Arc::new(AtomicBool::new(false));
@@ -114,7 +115,7 @@ pub fn start_window(
         reporter(tx.clone(), ctx.clone()),
     )
     .with_run_log()
-    .with_stop_overlay();
+    .with_stop_overlay(settings.hotkey);
     let game = if settings.lock_mouse {
         game.with_mouse_lock()
     } else {

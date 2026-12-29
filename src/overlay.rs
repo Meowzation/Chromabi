@@ -1,8 +1,9 @@
 //! Pictures that float on screen, and where they go. The windows showing them
 //! are in `win.rs`.
 //!
-//! - "Press Esc or Ctrl+Shift+S to stop", beside the Dyeing Form during a
-//!   search. It never changes, so `tools/make_overlay.py` draws it ahead of time.
+//! - "Press Esc or Ctrl+Shift+S to stop" (just Esc with another hotkey), beside
+//!   the Dyeing Form during a search. `tools/make_overlay.py` draws them ahead
+//!   of time.
 //! - The eyedropper's magnifier, above the mouse.
 
 use crate::frame::Frame;
@@ -16,11 +17,14 @@ const FORM_BOTTOM: i32 = 525;
 const GAP: i32 = 8;
 
 /// The picture for a display scale (96 dpi = 100%).
-pub fn image(dpi: u32) -> RgbaImage {
-    let png: &[u8] = match dpi {
-        0..=119 => include_bytes!("../assets/overlay-100.png"),
-        120..=167 => include_bytes!("../assets/overlay-150.png"),
-        _ => include_bytes!("../assets/overlay-200.png"),
+pub fn image(dpi: u32, default_hotkey: bool) -> RgbaImage {
+    let png: &[u8] = match (dpi, default_hotkey) {
+        (0..=119, true) => include_bytes!("../assets/overlay-100.png"),
+        (120..=167, true) => include_bytes!("../assets/overlay-150.png"),
+        (_, true) => include_bytes!("../assets/overlay-200.png"),
+        (0..=119, false) => include_bytes!("../assets/overlay-esc-100.png"),
+        (120..=167, false) => include_bytes!("../assets/overlay-esc-150.png"),
+        (_, false) => include_bytes!("../assets/overlay-esc-200.png"),
     };
     image::load_from_memory(png)
         .expect("bundled overlay picture")
@@ -135,12 +139,14 @@ mod tests {
 
     #[test]
     fn pictures_load_at_each_scale() {
-        let [a, b, c] = [96, 144, 192].map(|dpi| image(dpi).dimensions());
-        assert!(a.0 < b.0 && b.0 < c.0 && a.1 < b.1 && b.1 < c.1);
-        // Rounded corners are see-through, the middle isn't.
-        let i = image(96);
-        assert_eq!(i.get_pixel(0, 0)[3], 0);
-        assert!(i.get_pixel(a.0 / 2, a.1 / 2)[3] > 220);
+        for default_hotkey in [true, false] {
+            let [a, b, c] = [96, 144, 192].map(|dpi| image(dpi, default_hotkey).dimensions());
+            assert!(a.0 < b.0 && b.0 < c.0 && a.1 < b.1 && b.1 < c.1);
+            // Rounded corners are see-through, the middle isn't.
+            let i = image(96, default_hotkey);
+            assert_eq!(i.get_pixel(0, 0)[3], 0);
+            assert!(i.get_pixel(a.0 / 2, a.1 / 2)[3] > 220);
+        }
     }
 
     #[test]

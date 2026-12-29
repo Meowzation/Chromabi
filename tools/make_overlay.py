@@ -1,4 +1,4 @@
-"""Draws the "how to stop" overlay (assets/overlay-*.png) in MabiOverlay's glass
+"""Draws the "how to stop" overlays (assets/overlay-*.png) in MabiOverlay's glass
 style: black 90% capsule, 12 px corners, hairline edge, top highlight, Inter 13.
 
 Usage: python3 tools/make_overlay.py   (needs Pillow)
@@ -9,13 +9,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 # Key names are brighter than the words around them, like values vs. titles.
-TEXT = [("Press ", 0.72), ("Esc", 1), (" or ", 0.72), ("Ctrl+Shift+S", 1), (" to stop", 0.72)]
+TEXTS = {
+    "overlay": [("Press ", 0.72), ("Esc", 1), (" or ", 0.72), ("Ctrl+Shift+S", 1), (" to stop", 0.72)],
+    "overlay-esc": [("Press ", 0.72), ("Esc", 1), (" to stop", 0.72)],
+}
 PAD_X, PAD_Y, RADIUS, SIZE, SS = 12, 8, 12, 13, 8
 
 
-def draw(scale):
+def draw(parts, scale):
     font = ImageFont.truetype(str(ASSETS / "Inter.ttf"), round(SIZE * scale))
-    width = sum(font.getlength(t) for t, _ in TEXT)
+    width = sum(font.getlength(t) for t, _ in parts)
     ascent, descent = font.getmetrics()
     w = round(width + 2 * PAD_X * scale)
     h = round(ascent + descent + 2 * PAD_Y * scale)
@@ -38,7 +41,7 @@ def draw(scale):
     out.alpha_composite(white(edge, 27 / 255))
     out.alpha_composite(white(shine, 32 / 255))
     x = PAD_X * scale
-    for text, alpha in TEXT:
+    for text, alpha in parts:
         mask = Image.new("L", (w, h), 0)
         ImageDraw.Draw(mask).text((x, PAD_Y * scale), text, font=font, fill=255)
         out.alpha_composite(white(mask, alpha))
@@ -46,5 +49,6 @@ def draw(scale):
     return out
 
 
-for name, scale in (("100", 1), ("150", 1.5), ("200", 2)):
-    draw(scale).save(ASSETS / f"overlay-{name}.png")
+for prefix, parts in TEXTS.items():
+    for name, scale in (("100", 1), ("150", 1.5), ("200", 2)):
+        draw(parts, scale).save(ASSETS / f"{prefix}-{name}.png")

@@ -4,6 +4,7 @@ use super::demo::{self, Demo};
 use super::runner::{self, Run};
 use super::theme::{self, pal, ACCENT};
 use chromabi::color::Rgb;
+use chromabi::hotkey::Hotkey;
 use chromabi::session::Outcome;
 use chromabi::store::{self, AppData, HistoryEntry};
 use chromabi::target::{Target, Tolerance};
@@ -69,8 +70,9 @@ pub struct App {
     notice: Option<(String, Tone, Option<Instant>)>,
     demo: Demo,
     eyedropper: Option<Eyedropper>,
-    /// Ctrl+Shift+S presses, each with the window that was in front.
+    /// Hotkey presses, each with the window that was in front.
     hotkey: Option<Receiver<isize>>,
+    choosing_hotkey: bool,
     elevated: bool,
     options: Options,
     started: Instant,
@@ -276,6 +278,7 @@ impl App {
         let hotkey = {
             let (tx, rx) = std::sync::mpsc::channel();
             let ctx = cc.egui_ctx.clone();
+            chromabi::win::set_hotkey(Some(data.settings.hotkey));
             chromabi::win::spawn_hotkey(move |foreground| {
                 let _ = tx.send(foreground);
                 ctx.request_repaint();
@@ -302,6 +305,7 @@ impl App {
             demo: Demo::new(),
             eyedropper: None,
             hotkey,
+            choosing_hotkey: false,
             elevated,
             options,
             started: Instant::now(),
@@ -426,7 +430,7 @@ impl App {
             return;
         }
         let target = self.data.current.clone();
-        // Always bring the game to the front, so Ctrl+Shift+S works from
+        // Always bring the game to the front, so the hotkey works from
         // Chromabi's own window too. Presses in other apps never get here.
         #[cfg(windows)]
         let started = {
@@ -807,13 +811,14 @@ impl App {
 
     fn run_card(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let hotkey = self.data.settings.hotkey;
         theme::card(ui, "Search", |ui| {
             ui.horizontal(|ui| {
                 if self.run.is_some() {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new("Stop   Ctrl+Shift+S / Esc").color(pal().label),
+                                RichText::new(format!("Stop   {hotkey} / Esc")).color(pal().label),
                             )
                             .fill(theme::with_alpha(theme::RED, 0.55)),
                         )
@@ -822,7 +827,7 @@ impl App {
                         self.stop();
                     }
                 } else {
-                    if theme::primary_button(ui, ACCENT, "Start   Ctrl+Shift+S").clicked() {
+                    if theme::primary_button(ui, ACCENT, &format!("Start   {hotkey}")).clicked() {
                         self.start(&ctx, false);
                     }
                     if ui
@@ -892,11 +897,11 @@ impl App {
                 ui.label(RichText::new(&l.message).color(color));
             } else if self.run.is_none() {
                 ui.label(
-                    RichText::new(
-                        "Open the Dyeing Form and select a part, then press Ctrl+Shift+S in the game. \
+                    RichText::new(format!(
+                        "Open the Dyeing Form and select a part, then press {hotkey} in the game. \
                          Chromabi stops with the colors locked; you press Start. \
                          Press it again, or Esc, to stop.",
-                    )
+                    ))
                     .color(pal().label_3),
                 );
             }
@@ -1264,6 +1269,32 @@ impl App {
                     )
                     .changed();
             });
+            #[cfg(windows)]
+            {
+                let hotkey = self.data.settings.hotkey;
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Start/stop key").color(pal().label_2));
+                    let text = if self.choosing_hotkey {
+                        "Press a key… (Esc cancels)".to_string()
+                    } else {
+                        hotkey.to_string()
+                    };
+                    ui.add_enabled_ui(self.run.is_none(), |ui| {
+                        if ui
+                            .button(text)
+                            .on_hover_text("Click, then press the key you want.")
+                            .clicked()
+                        {
+                            self.choosing_hotkey = !self.choosing_hotkey;
+                        }
+                        if hotkey != Hotkey::default() && ui.button("Reset").clicked() {
+                            self.data.settings.hotkey = Hotkey::default();
+                            self.choosing_hotkey = false;
+                            changed = true;
+                        }
+                    });
+                });
+            }
             changed |= ui
                 .add(
                     egui::Slider::new(&mut self.data.settings.click_hold_ms, 10..=200)
@@ -1279,10 +1310,11 @@ impl App {
             .changed();
             ui.add(
                 egui::Label::new(
-                    RichText::new(
+                    RichText::new(format!(
                         "Your mouse is ignored until the search ends, so it can't knock the aim \
-                         off. Press Esc or Ctrl+Shift+S to stop.",
-                    )
+                         off. Press Esc or {} to stop.",
+                        self.data.settings.hotkey
+                    ))
                     .size(12.)
                     .color(pal().label_3),
                 )
@@ -1400,6 +1432,24 @@ impl App {
                         });
                     });
             });
+    }
+
+    #[cfg(windows)]
+    fn hotkey_tick(&mut self, ctx: &egui::Context) {
+        if self.choosing_hotkey {
+            if self.tab != Tab::Settings || self.run.is_some() || !ctx.input(|i| i.focused) {
+                self.choosing_hotkey = false;
+            } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.choosing_hotkey = false;
+            } else if let Some(h) = chromabi::win::held_hotkey() {
+                self.data.settings.hotkey = h;
+                self.choosing_hotkey = false;
+                self.changed();
+            }
+            ctx.request_repaint_after(Duration::from_millis(15));
+        }
+        let active = (!self.choosing_hotkey).then_some(self.data.settings.hotkey);
+        chromabi::win::set_hotkey(active);
     }
 
     fn eyedropper_tick(&mut self, ctx: &egui::Context) {
@@ -1675,7 +1725,10 @@ impl eframe::App for App {
                 continue;
             }
             #[cfg(windows)]
-            let ok = chromabi::win::hotkey_window_ok(foreground, &self.window_title());
+            let ok = chromabi::win::hotkey_window_ok(foreground, &self.window_title())
+                && !(self.data.settings.hotkey.is_typed()
+                    && chromabi::win::is_own_window(foreground)
+                    && ctx.egui_wants_keyboard_input());
             #[cfg(not(windows))]
             let ok = foreground != 0;
             if ok {
@@ -1700,6 +1753,8 @@ impl eframe::App for App {
             self.import_madye(p);
         }
         self.eyedropper_tick(ctx);
+        #[cfg(windows)]
+        self.hotkey_tick(ctx);
         if self.save_due.is_some_and(|t| Instant::now() >= t) {
             self.save_now();
         }
