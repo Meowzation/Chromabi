@@ -5,6 +5,7 @@ pub mod color;
 pub mod cursor;
 pub mod detect;
 pub mod frame;
+pub mod hotkey;
 pub mod madye;
 pub mod ocr;
 pub mod overlay;

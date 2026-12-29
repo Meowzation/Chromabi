@@ -6,8 +6,9 @@
 use crate::color::Rgb;
 use crate::detect::{self, PaletteRect};
 use crate::frame::Frame;
+use crate::hotkey::Hotkey;
 use crate::session::{CursorWatch, Event, Game, Outcome};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
@@ -31,7 +32,7 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEINPUT, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_SHIFT,
+    MOUSEEVENTF_LEFTUP, MOUSEINPUT, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_MENU, VK_SHIFT,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -160,29 +161,56 @@ pub fn screen_pixel_at_cursor() -> (Rgb, bool) {
     (rgb, key_pressed(VK_LBUTTON))
 }
 
-/// Calls `on_toggle` on every Ctrl+Shift+S press, from a background thread,
-/// with the window that was in front at that moment.
-/// Waits (up to `timeout_ms`) until Ctrl, Shift and S are all released.
-pub fn wait_keys_released(timeout_ms: u64) {
+/// Waits (up to `timeout_ms`) until every key of the hotkey is released.
+pub fn wait_keys_released(hotkey: Hotkey, timeout_ms: u64) {
     let mut waited = 0;
     while waited < timeout_ms
-        && (key_down(VK_CONTROL) || key_down(VK_SHIFT) || key_down(b'S' as u16))
+        && (key_down(hotkey.key as u16)
+            || [VK_CONTROL, VK_SHIFT, VK_MENU].into_iter().any(key_down))
     {
         std::thread::sleep(Duration::from_millis(10));
         waited += 10;
     }
 }
 
+static HOTKEY: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_hotkey(hotkey: Option<Hotkey>) {
+    HOTKEY.store(hotkey.map_or(0, Hotkey::to_bits), Ordering::Relaxed);
+}
+
+fn hotkey_down(h: Hotkey) -> bool {
+    key_down(h.key as u16)
+        && key_down(VK_CONTROL) == h.ctrl
+        && key_down(VK_SHIFT) == h.shift
+        && key_down(VK_MENU) == h.alt
+}
+
+pub fn held_hotkey() -> Option<Hotkey> {
+    let key = crate::hotkey::keys().find(|k| key_down(*k as u16))?;
+    Some(Hotkey {
+        ctrl: key_down(VK_CONTROL),
+        shift: key_down(VK_SHIFT),
+        alt: key_down(VK_MENU),
+        key,
+    })
+}
+
+/// Calls `on_toggle` on every hotkey press, from a background thread, with the
+/// window that was in front at that moment.
 pub fn spawn_hotkey(on_toggle: impl Fn(isize) + Send + 'static) {
     std::thread::spawn(move || {
         let mut was = false;
+        let mut watched = 0;
         loop {
-            let now = key_down(VK_CONTROL) && key_down(VK_SHIFT) && key_down(b'S' as u16);
-            if now && !was {
+            let bits = HOTKEY.load(Ordering::Relaxed);
+            let now = bits != 0 && hotkey_down(Hotkey::from_bits(bits));
+            if now && !was && bits == watched {
                 on_toggle(unsafe { GetForegroundWindow() } as isize);
             }
             was = now;
-            std::thread::sleep(Duration::from_millis(25));
+            watched = bits;
+            std::thread::sleep(Duration::from_millis(10));
         }
     });
 }
@@ -202,14 +230,15 @@ pub fn find_window(title: &str) -> Option<isize> {
 }
 
 /// May the hotkey start a search from this window? Only from the game or
-/// Chromabi itself: other apps use Ctrl+Shift+S too (Save As, for one).
+/// Chromabi itself: other apps use the same keys too (Ctrl+Shift+S is Save As).
 pub fn hotkey_window_ok(foreground: isize, title: &str) -> bool {
-    if foreground == 0 {
-        return false;
-    }
+    foreground != 0 && (is_own_window(foreground) || find_window(title) == Some(foreground))
+}
+
+pub fn is_own_window(hwnd: isize) -> bool {
     let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(foreground as HWND, &mut pid) };
-    pid == std::process::id() || find_window(title) == Some(foreground)
+    unsafe { GetWindowThreadProcessId(hwnd as HWND, &mut pid) };
+    pid == std::process::id()
 }
 
 /// Client-area origin on screen (physical pixels).
@@ -246,7 +275,7 @@ pub fn focus_window(hwnd: isize) -> bool {
 
 fn tap_alt() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU,
+        INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
     };
     let key = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -355,7 +384,7 @@ fn send_button(flags: u32) {
 
 /// While a run is going, ignores the physical mouse (moves, clicks, wheel) so
 /// it can't knock the aim off. Chromabi's own input passes. The keyboard is
-/// untouched, so Ctrl+Shift+S and Esc still stop the run. Released when
+/// untouched, so the hotkey and Esc still stop the run. Released when
 /// dropped, and by Windows if Chromabi exits.
 pub struct MouseLock {
     thread_id: u32,
@@ -533,10 +562,10 @@ struct StopOverlay {
 }
 
 impl StopOverlay {
-    fn start(dpi: u32) -> Option<Self> {
+    fn start(dpi: u32, hotkey: Hotkey) -> Option<Self> {
         Some(Self {
             window: FloatingPicture::start("Chromabi overlay")?,
-            picture: crate::overlay::image(dpi),
+            picture: crate::overlay::image(dpi, hotkey == Hotkey::default()),
             placed_for: None,
         })
     }
@@ -683,8 +712,8 @@ impl WinGame {
     }
 
     /// Shows how to stop beside the Dyeing Form for this run.
-    pub fn with_stop_overlay(mut self) -> Self {
-        self.overlay = StopOverlay::start(unsafe { GetDpiForWindow(self.hwnd.get()) });
+    pub fn with_stop_overlay(mut self, hotkey: Hotkey) -> Self {
+        self.overlay = StopOverlay::start(unsafe { GetDpiForWindow(self.hwnd.get()) }, hotkey);
         if self.overlay.is_none() {
             self.log.line("couldn't show the overlay".into());
         }
